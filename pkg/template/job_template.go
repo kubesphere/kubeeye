@@ -1,12 +1,20 @@
 package template
 
 import (
+	"encoding/json"
+	"github.com/kubesphere/kubeeye/pkg/conf"
 	"github.com/kubesphere/kubeeye/pkg/constant"
+	"github.com/kubesphere/kubeeye/pkg/utils"
 	v1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"os"
 )
+
+func inheritLabelsJSON(labels map[string]string) string {
+	data, _ := json.Marshal(labels)
+	return string(data)
+}
 
 func GeneratorJobTemplate(Job JobTemplateOptions) *v1.Job {
 	var ownerController = true
@@ -23,7 +31,7 @@ func GeneratorJobTemplate(Job JobTemplateOptions) *v1.Job {
 				Controller:         &ownerController,
 				BlockOwnerDeletion: &ownerController,
 			}},
-			Labels: map[string]string{constant.LabelRuleType: Job.RuleType, constant.LabelPlanName: Job.Task.Labels[constant.LabelPlanName]},
+			Labels: utils.MergeMap(Job.InheritLabels, map[string]string{constant.LabelRuleType: Job.RuleType, constant.LabelPlanName: Job.Task.Labels[constant.LabelPlanName]}),
 		},
 		Spec: v1.JobSpec{
 			BackoffLimit:            Job.JobConfig.BackLimit,
@@ -33,7 +41,7 @@ func GeneratorJobTemplate(Job JobTemplateOptions) *v1.Job {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:        "inspect-job-pod",
 					Namespace:   os.Getenv("KUBERNETES_POD_NAMESPACE"),
-					Labels:      map[string]string{constant.LabelPlanName: Job.Task.Labels[constant.LabelPlanName]},
+					Labels:      utils.MergeMap(Job.InheritLabels, map[string]string{constant.LabelPlanName: Job.Task.Labels[constant.LabelPlanName]}),
 					Annotations: map[string]string{"container.apparmor.security.beta.kubernetes.io/inspect-task-kubeeye": "unconfined"},
 				},
 
@@ -50,6 +58,9 @@ func GeneratorJobTemplate(Job JobTemplateOptions) *v1.Job {
 									FieldPath: "metadata.namespace",
 								},
 							},
+						}, corev1.EnvVar{
+							Name:  conf.InheritLabelsEnv,
+							Value: inheritLabelsJSON(Job.InheritLabels),
 						},
 						},
 						VolumeMounts: []corev1.VolumeMount{{

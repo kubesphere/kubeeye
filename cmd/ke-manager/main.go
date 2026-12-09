@@ -106,6 +106,7 @@ func main() {
 		Scheme:         mgr.GetScheme(),
 		K8sClient:      clients,
 		KubeEyeFactory: factory.KubeEyeInformerFactory().Kubeeye(),
+		K8sFactory:     factory.KubernetesInformerFactory(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "InspectPlan")
 		os.Exit(1)

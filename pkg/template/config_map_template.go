@@ -7,10 +7,6 @@ import (
 	"strings"
 )
 
-func BinaryFileConfigMapTemplate(name string, namespace string, binaryData []byte, onRely bool, reference ...metav1.OwnerReference) *corev1.ConfigMap {
-	return BinaryConfigMapTemplate(name, namespace, binaryData, onRely, map[string]string{constant.LabelConfigType: constant.BaseFile}, reference...)
-}
-
 func BinaryConfigMapTemplate(name string, namespace string, binaryData []byte, onRely bool, labels map[string]string, reference ...metav1.OwnerReference) *corev1.ConfigMap {
 	resultConfigMap := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
