@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	kubeeyev1alpha2 "github.com/kubesphere/kubeeye/apis/kubeeye/v1alpha2"
+	"github.com/kubesphere/kubeeye/pkg/conf"
 	"github.com/kubesphere/kubeeye/pkg/constant"
 	"github.com/kubesphere/kubeeye/pkg/inspect"
 	"github.com/kubesphere/kubeeye/pkg/kube"
@@ -109,7 +110,7 @@ func (o *Options) jobInspect(ctx context.Context) error {
 			return err
 		}
 		node := o.findJobRunNode(ctx)
-		resultConfigMap := template.BinaryConfigMapTemplate(o.ResultName, os.Getenv("KUBERNETES_POD_NAMESPACE"), result, true, map[string]string{constant.LabelTaskName: o.TaskName, constant.LabelNodeName: node, constant.LabelRuleType: o.JobType})
+		resultConfigMap := template.BinaryConfigMapTemplate(o.ResultName, os.Getenv("KUBERNETES_POD_NAMESPACE"), result, true, utils.MergeMap(conf.InheritLabelsFromEnv(), map[string]string{constant.LabelTaskName: o.TaskName, constant.LabelNodeName: node, constant.LabelRuleType: o.JobType}))
 		_, err = o.Clients.ClientSet.CoreV1().ConfigMaps(os.Getenv("KUBERNETES_POD_NAMESPACE")).Create(ctx, resultConfigMap, v1.CreateOptions{})
 		if err != nil {
 			return fmt.Errorf("create configMap failed. err:%s", err)

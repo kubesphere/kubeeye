@@ -6,6 +6,8 @@ metadata:
   {{- include "kubeeye.labels" . | nindent 4 }}
 data:
   config: |-
+    inheritLabelKeys:
+    {{- toYaml .Values.config.inheritLabelKeys | nindent 6 }}
     job:
       autoDelTime: 30
       backLimit: 5

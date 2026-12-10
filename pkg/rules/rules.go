@@ -128,6 +128,7 @@ func mergeNodeRule(rule []interface{}, allNode []corev1.Node) map[string][]map[s
 type ExecuteRule struct {
 	KubeClient              *kube.KubernetesClient
 	Task                    *kubeeyev1alpha2.InspectTask
+	InheritLabels           map[string]string
 	clusterInspectRuleMap   map[string]string
 	clusterInspectRuleNames []string
 	ruleTotal               map[string]int
@@ -295,7 +296,7 @@ func (e *ExecuteRule) CreateInspectRule(ctx context.Context, ruleGroup []kubeeye
 		_ = e.KubeClient.ClientSet.CoreV1().ConfigMaps(os.Getenv("KUBERNETES_POD_NAMESPACE")).Delete(ctx, e.Task.Name, metav1.DeleteOptions{})
 	}
 	// create temp inspect rule
-	configMapTemplate := template.BinaryConfigMapTemplate(e.Task.Name, os.Getenv("KUBERNETES_POD_NAMESPACE"), ruleData, true, map[string]string{constant.LabelInspectRuleGroup: "inspect-rule-temp"})
+	configMapTemplate := template.BinaryConfigMapTemplate(e.Task.Name, os.Getenv("KUBERNETES_POD_NAMESPACE"), ruleData, true, utils.MergeMap(e.InheritLabels, map[string]string{constant.LabelInspectRuleGroup: "inspect-rule-temp"}))
 	_, err = e.KubeClient.ClientSet.CoreV1().ConfigMaps(os.Getenv("KUBERNETES_POD_NAMESPACE")).Create(ctx, configMapTemplate, metav1.CreateOptions{})
 	if err != nil {
 		return nil, err

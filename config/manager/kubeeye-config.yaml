@@ -5,6 +5,7 @@ metadata:
   namespace: system
 data:
   config: |
+    inheritLabelKeys: []
     job:
       autoDelTime: 30
       backLimit: 5

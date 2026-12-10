@@ -6,10 +6,11 @@ import (
 )
 
 type JobTemplateOptions struct {
-	JobConfig    *conf.JobConfig
-	JobName      string
-	Task         *kubeeyev1alpha2.InspectTask
-	NodeName     string
-	NodeSelector map[string]string
-	RuleType     string
+	JobConfig     *conf.JobConfig
+	JobName       string
+	Task          *kubeeyev1alpha2.InspectTask
+	NodeName      string
+	NodeSelector  map[string]string
+	RuleType      string
+	InheritLabels map[string]string
 }

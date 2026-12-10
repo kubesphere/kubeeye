@@ -29,6 +29,7 @@ import (
 	"github.com/kubesphere/kubeeye/pkg/kube"
 	"github.com/kubesphere/kubeeye/pkg/utils"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/client-go/informers"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/klog/v2"
 
@@ -48,6 +49,7 @@ type InspectPlanReconciler struct {
 	K8sClient      *kube.KubernetesClient
 	Scheme         *runtime.Scheme
 	KubeEyeFactory kubeeyeInformers.Interface
+	K8sFactory     informers.SharedInformerFactory
 }
 
 const Finalizers = "kubeeye.finalizers.kubesphere.io"
@@ -241,10 +243,14 @@ func (r *InspectPlanReconciler) createInspectTask(plan *kubeeyev1alpha2.InspectP
 	}
 
 	ownerController := true
+	taskLabels := map[string]string{constant.LabelPlanName: plan.Name}
+	if kubeEyeConfig, err := kube.GetKubeEyeConfig(r.K8sFactory.Core()); err == nil {
+		taskLabels = utils.MergeMap(kubeEyeConfig.InheritLabels(plan.Labels), taskLabels)
+	}
 	inspectTask := kubeeyev1alpha2.InspectTask{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:   inspectTaskName,
-			Labels: map[string]string{constant.LabelPlanName: plan.Name},
+			Labels: taskLabels,
 			Annotations: map[string]string{constant.AnnotationInspectType: func() string {
 				if plan.Spec.Schedule == nil {
 					return string(kubeeyev1alpha2.InspectTypeInstant)

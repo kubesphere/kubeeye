@@ -8,6 +8,8 @@ apiserver:
     targetPort: 9090
   type: ClusterIP
 config:
+  # Label keys (not values) copied from an InspectPlan onto the resources it produces.
+  inheritLabelKeys: []
   job:
     image:
       repository: kubespheredev/kubeeye-job

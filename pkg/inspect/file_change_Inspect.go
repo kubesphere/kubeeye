@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	kubeeyev1alpha2 "github.com/kubesphere/kubeeye/apis/kubeeye/v1alpha2"
+	"github.com/kubesphere/kubeeye/pkg/conf"
 	"github.com/kubesphere/kubeeye/pkg/constant"
 	"github.com/kubesphere/kubeeye/pkg/kube"
 	"github.com/kubesphere/kubeeye/pkg/template"
@@ -64,7 +65,7 @@ func (f *fileChangeInspect) RunInspect(ctx context.Context, rules []kubeeyev1alp
 		if configErr != nil {
 			klog.Errorf("Failed to open file. cause：file Do not exist,err:%s", configErr.Error())
 			if kubeErr.IsNotFound(configErr) {
-				mapTemplate := template.BinaryFileConfigMapTemplate(baseFileName, os.Getenv("KUBERNETES_POD_NAMESPACE"), baseFile, true)
+				mapTemplate := template.BinaryConfigMapTemplate(baseFileName, os.Getenv("KUBERNETES_POD_NAMESPACE"), baseFile, true, utils.MergeMap(conf.InheritLabelsFromEnv(), map[string]string{constant.LabelConfigType: constant.BaseFile}))
 				_, createErr := clients.ClientSet.CoreV1().ConfigMaps(os.Getenv("KUBERNETES_POD_NAMESPACE")).Create(ctx, mapTemplate, metav1.CreateOptions{})
 				if createErr != nil {
 					klog.Errorf("create baseConfigMap failed err:%s", err.Error())

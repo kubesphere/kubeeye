@@ -209,6 +209,8 @@ func (r *InspectTaskReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 func (r *InspectTaskReconciler) createInspect(ctx context.Context, cluster kubeeyev1alpha2.Cluster, task *kubeeyev1alpha2.InspectTask, clients *kube.KubernetesClient, kubeEyeConfig conf.KubeEyeConfig) error {
 	e := rules.NewExecuteRuleOptions(clients, task)
+	inheritLabels := kubeEyeConfig.InheritLabels(task.Labels)
+	e.InheritLabels = inheritLabels
 
 	mergeRule, err := e.MergeRule(r.getRules(task))
 	if err != nil {
@@ -230,8 +232,9 @@ func (r *InspectTaskReconciler) createInspect(ctx context.Context, cluster kubee
 		return data
 	}()
 	result := r.GenerateResult(task, cluster, clients, e.GetRuleTotal())
+	result.Labels = utils.MergeMap(inheritLabels, result.Labels)
 	deepCopyResult := result.DeepCopy()
-	JobPhase, err := r.createJobsInspect(ctx, task, clients, jobConfig, createInspectRule, deepCopyResult)
+	JobPhase, err := r.createJobsInspect(ctx, task, clients, jobConfig, createInspectRule, deepCopyResult, inheritLabels)
 	if err != nil {
 		return err
 	}
@@ -348,7 +351,7 @@ func (r *InspectTaskReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-func (r *InspectTaskReconciler) createJobsInspect(ctx context.Context, task *kubeeyev1alpha2.InspectTask, kubeClient *kube.KubernetesClient, config *conf.JobConfig, jobRules []kubeeyev1alpha2.JobRule, resultData *kubeeyev1alpha2.InspectResult) ([]kubeeyev1alpha2.JobPhase, error) {
+func (r *InspectTaskReconciler) createJobsInspect(ctx context.Context, task *kubeeyev1alpha2.InspectTask, kubeClient *kube.KubernetesClient, config *conf.JobConfig, jobRules []kubeeyev1alpha2.JobRule, resultData *kubeeyev1alpha2.InspectResult, inheritLabels map[string]string) ([]kubeeyev1alpha2.JobPhase, error) {
 	var jobNames []kubeeyev1alpha2.JobPhase
 	nodes := kube.GetNodes(ctx, kubeClient.ClientSet)
 
@@ -370,7 +373,7 @@ func (r *InspectTaskReconciler) createJobsInspect(ctx context.Context, task *kub
 			_, status := inspect.RuleOperatorMap[v.RuleType]
 			if status {
 				if checkJobIsDeploy(nodes, getIncompleteJob(ctx, kubeClient, task, v.RuleType), v) {
-					jobTask, err := createInspectJob(ctx, kubeClient, &v, task, config, v.RuleType)
+					jobTask, err := createInspectJob(ctx, kubeClient, &v, task, config, v.RuleType, inheritLabels)
 					if err != nil {
 						klog.Errorf("create job error. error:%s", err)
 						jobNames = append(jobNames, kubeeyev1alpha2.JobPhase{JobName: v.JobName, Phase: kubeeyev1alpha2.PhaseFailed})
@@ -628,7 +631,7 @@ func (r *InspectTaskReconciler) getRules(task *kubeeyev1alpha2.InspectTask) (rul
 	return rules
 }
 
-func createInspectJob(ctx context.Context, clients *kube.KubernetesClient, jobRule *kubeeyev1alpha2.JobRule, task *kubeeyev1alpha2.InspectTask, config *conf.JobConfig, ruleType string) (*kubeeyev1alpha2.JobPhase, error) {
+func createInspectJob(ctx context.Context, clients *kube.KubernetesClient, jobRule *kubeeyev1alpha2.JobRule, task *kubeeyev1alpha2.InspectTask, config *conf.JobConfig, ruleType string, inheritLabels map[string]string) (*kubeeyev1alpha2.JobPhase, error) {
 
 	nodeName, err := GetDeploySchedule(jobRule.RunRule)
 	if err != nil && ruleType != constant.ServiceConnect && ruleType != constant.Component {
@@ -636,11 +639,12 @@ func createInspectJob(ctx context.Context, clients *kube.KubernetesClient, jobRu
 	}
 
 	o := template.JobTemplateOptions{
-		JobConfig: config,
-		JobName:   jobRule.JobName,
-		Task:      task,
-		NodeName:  nodeName,
-		RuleType:  ruleType,
+		JobConfig:     config,
+		JobName:       jobRule.JobName,
+		Task:          task,
+		NodeName:      nodeName,
+		RuleType:      ruleType,
+		InheritLabels: inheritLabels,
 	}
 
 	_, err = clients.ClientSet.BatchV1().Jobs(os.Getenv("KUBERNETES_POD_NAMESPACE")).Create(ctx, template.GeneratorJobTemplate(o), metav1.CreateOptions{})

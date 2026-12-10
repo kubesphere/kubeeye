@@ -1,7 +1,9 @@
 package conf
 
 import (
+	"encoding/json"
 	corev1 "k8s.io/api/core/v1"
+	"os"
 	"time"
 )
 
@@ -35,6 +37,30 @@ const (
 type KubeEyeConfig struct {
 	Job     *JobConfig     `json:"job,omitempty"`
 	Message *MessageConfig `json:"message,omitempty"`
+	// InheritLabelKeys lists label keys (exact match, no values) to copy from
+	// InspectPlan onto the K8s resources it produces.
+	InheritLabelKeys []string `json:"inheritLabelKeys,omitempty"`
+}
+
+// InheritLabels returns the labels among keys from InheritLabelKeys that exist in labels.
+func (k *KubeEyeConfig) InheritLabels(labels map[string]string) map[string]string {
+	result := map[string]string{}
+	for _, key := range k.InheritLabelKeys {
+		if v, ok := labels[key]; ok {
+			result[key] = v
+		}
+	}
+	return result
+}
+
+// InheritLabelsEnv carries inherited labels as JSON into an inspect job pod,
+// whose CLI creates result/base-file ConfigMaps.
+const InheritLabelsEnv = "INHERIT_LABELS"
+
+func InheritLabelsFromEnv() map[string]string {
+	var labels map[string]string
+	_ = json.Unmarshal([]byte(os.Getenv(InheritLabelsEnv)), &labels)
+	return labels
 }
 
 type MessageType string
