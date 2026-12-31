@@ -122,6 +122,12 @@ func (r *InspectPlanReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	if plan.Status.LastTaskStatus.IsEmpty() {
 		plan.Status.LastTaskStatus = kubeeyev1alpha2.PhasePending
+		if !utils.IsEmptyValue(plan.Status.LastTaskName) {
+			// Clearing lastTaskStatus through the status subresource requests
+			// a re-run; drop the previous task name so a new task can be
+			// created, otherwise the plan would never execute again.
+			plan.Status.LastTaskName = ""
+		}
 		err = r.Status().Update(ctx, plan)
 		if err != nil {
 			klog.Error("failed to update InspectPlan  last task status.", err)
