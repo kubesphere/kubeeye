@@ -190,6 +190,7 @@ func (i *InspectPlan) PatchInspectPlanStatus(g *gin.Context) {
 	plan, err := i.Factory.Lister().Get(name)
 	if err != nil {
 		g.JSON(http.StatusInternalServerError, NewErrors(err.Error(), "InspectPlan"))
+		return
 	}
 	if plan.Status.LastTaskStatus.IsPending() || plan.Status.LastTaskStatus.IsRunning() {
 		g.JSON(http.StatusInternalServerError, NewErrors("Please do not repeat the execution", "InspectPlan"))

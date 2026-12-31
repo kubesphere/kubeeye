@@ -23,6 +23,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +37,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/informers"
+	"k8s.io/client-go/tools/cache"
 	"k8s.io/klog/v2"
 
 	kubeeyev1alpha2 "github.com/kubesphere/kubeeye/apis/kubeeye/v1alpha2"
@@ -142,6 +144,28 @@ func (r *InspectTaskReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 		return ctrl.Result{}, nil
 	}
+	// Every rule referenced by the task must exist before any inspect job is
+	// created; missing rules used to be skipped silently and the task still
+	// finished as Succeeded with the corresponding result types absent.
+	if missing := r.missingRules(ctx, inspectTask); len(missing) > 0 {
+		klog.Errorf("task %s references missing inspect rules: %s", inspectTask.Name, strings.Join(missing, ", "))
+		now := metav1.Time{Time: time.Now()}
+		inspectTask.Status.Status = kubeeyev1alpha2.PhaseFailed
+		inspectTask.Status.EndTimestamp = &now
+		inspectTask.Status.Duration = now.Sub(inspectTask.Status.StartTimestamp.Time).String()
+		err = r.Status().Update(ctx, inspectTask)
+		if err != nil {
+			klog.Error("Failed to update inspect task status. ", err)
+			return ctrl.Result{}, err
+		}
+		err = r.updatePlanStatus(ctx, kubeeyev1alpha2.PhaseFailed, inspectTask.Labels[constant.LabelPlanName], inspectTask.Name)
+		if err != nil {
+			klog.Error("failed to update inspect plan failed status. ", err)
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{}, nil
+	}
+
 	inspectTask.Status.ClusterInfo, err = r.getClusterInfo(ctx)
 	if err != nil {
 		klog.Error("failed to get cluster info. ", err)
@@ -616,6 +640,27 @@ func (r *InspectTaskReconciler) updatePlanStatus(ctx context.Context, phase kube
 		return err
 	}
 	return nil
+}
+
+// missingRules returns the names of the inspect rules referenced by the task
+// that do not exist in the cluster. The check is skipped while the informer
+// cache is still syncing to avoid false failures.
+func (r *InspectTaskReconciler) missingRules(ctx context.Context, task *kubeeyev1alpha2.InspectTask) []string {
+	if len(task.Spec.RuleNames) == 0 {
+		return nil
+	}
+	if !cache.WaitForCacheSync(ctx.Done(), r.KubeEyeFactory.V1alpha2().InspectRules().Informer().HasSynced) {
+		klog.Error("inspect rules informer cache is not synced, skip rule reference check")
+		return nil
+	}
+	var missing []string
+	for _, v := range task.Spec.RuleNames {
+		if _, err := r.KubeEyeFactory.V1alpha2().InspectRules().Lister().Get(v.Name); err != nil {
+			klog.Error(err, "get rule error")
+			missing = append(missing, v.Name)
+		}
+	}
+	return missing
 }
 
 func (r *InspectTaskReconciler) getRules(task *kubeeyev1alpha2.InspectTask) (rules []kubeeyev1alpha2.InspectRule) {

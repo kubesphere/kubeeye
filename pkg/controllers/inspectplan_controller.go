@@ -89,12 +89,13 @@ func (r *InspectPlanReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			return ctrl.Result{}, nil
 		}
 
-		if d, action := r.GetUpdatePlanRule(plan); d != nil {
+		if added, removed := r.GetUpdatePlanRule(plan); len(added) > 0 || len(removed) > 0 {
 			plan.Annotations = utils.MergeMap(plan.Annotations, map[string]string{constant.AnnotationJoinRuleNum: strconv.Itoa(len(plan.Spec.RuleNames))})
-			if action {
-				r.updateAddRuleReferNum(ctx, d, plan)
-			} else {
-				r.updateSubRuleReferNum(ctx, d, plan)
+			if len(added) > 0 {
+				r.updateAddRuleReferNum(ctx, added, plan)
+			}
+			if len(removed) > 0 {
+				r.updateSubRuleReferNum(ctx, removed, plan)
 			}
 
 			err = r.Client.Update(ctx, plan)
@@ -121,6 +122,12 @@ func (r *InspectPlanReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	if plan.Status.LastTaskStatus.IsEmpty() {
 		plan.Status.LastTaskStatus = kubeeyev1alpha2.PhasePending
+		if !utils.IsEmptyValue(plan.Status.LastTaskName) {
+			// Clearing lastTaskStatus through the status subresource requests
+			// a re-run; drop the previous task name so a new task can be
+			// created, otherwise the plan would never execute again.
+			plan.Status.LastTaskName = ""
+		}
 		err = r.Status().Update(ctx, plan)
 		if err != nil {
 			klog.Error("failed to update InspectPlan  last task status.", err)
@@ -400,6 +407,13 @@ func (r *InspectPlanReconciler) updateAddRuleReferNum(ctx context.Context, ruleN
 func (r *InspectPlanReconciler) updateSubRuleReferNum(ctx context.Context, ruleNames []kubeeyev1alpha2.InspectRuleNames, plan *kubeeyev1alpha2.InspectPlan) {
 
 	for _, v := range ruleNames {
+		// Drop the plan's own reference marker for this rule; otherwise the
+		// marker survives and every reconcile would diff the same rule as
+		// removed again, while rules newly added to the plan would never get
+		// their reference counters.
+		if plan.Labels != nil {
+			delete(plan.Labels, fmt.Sprintf("%s/%s", "kubeeye.kubesphere.io", v.Name))
+		}
 		rule, err := r.KubeEyeFactory.V1alpha2().InspectRules().Lister().Get(v.Name)
 		if err != nil {
 			klog.Error(err, " Failed to get inspectRules")
@@ -425,30 +439,29 @@ func (r *InspectPlanReconciler) updateSubRuleReferNum(ctx context.Context, ruleN
 
 }
 
-func (r *InspectPlanReconciler) GetUpdatePlanRule(plan *kubeeyev1alpha2.InspectPlan) ([]kubeeyev1alpha2.InspectRuleNames, bool) {
-	var newLabel = make(map[string]string)
-	var newRules []kubeeyev1alpha2.InspectRuleNames
-	for key := range plan.Labels {
+// GetUpdatePlanRule diffs the rules referenced by the plan spec against the
+// reference markers recorded on the plan's labels and returns the rules whose
+// reference counters must be incremented (added) and decremented (removed).
+func (r *InspectPlanReconciler) GetUpdatePlanRule(plan *kubeeyev1alpha2.InspectPlan) (added, removed []kubeeyev1alpha2.InspectRuleNames) {
+	markers := make(map[string]string, len(plan.Labels))
+	for key, value := range plan.Labels {
 		if strings.HasPrefix(key, "kubeeye.kubesphere.io/") {
-			newLabel[key] = plan.Labels[key]
+			markers[value] = key
 		}
 	}
 	for _, n := range plan.Spec.RuleNames {
-		if len(newLabel) > 0 {
-			delete(newLabel, fmt.Sprintf("%s/%s", "kubeeye.kubesphere.io", n.Name))
-		} else {
-			newRules = append(newRules, kubeeyev1alpha2.InspectRuleNames{Name: n.Name})
+		if _, ok := markers[n.Name]; !ok {
+			added = append(added, kubeeyev1alpha2.InspectRuleNames{Name: n.Name})
+			continue
 		}
+		// still referenced: keep the marker
+		delete(markers, n.Name)
 	}
-	if len(newLabel) > 0 {
-		for _, v := range newLabel {
-			newRules = append(newRules, kubeeyev1alpha2.InspectRuleNames{Name: v})
-		}
-		return newRules, false
+	for _, key := range markers {
+		removed = append(removed, kubeeyev1alpha2.InspectRuleNames{Name: plan.Labels[key]})
 	}
 
-	return newRules, true
-
+	return added, removed
 }
 
 func (r *InspectPlanReconciler) addTaskName(plan *kubeeyev1alpha2.InspectPlan, taskName string, status kubeeyev1alpha2.Phase) {
